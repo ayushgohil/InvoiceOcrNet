@@ -1,0 +1,47 @@
+# InvoiceOcrNet
+
+InvoiceOcrNet is an open-source .NET 10 library for extracting structured data from Indian pharmacy purchase invoices. It runs locally with [RapidOcrNet](https://github.com/BobLd/RapidOcrNet) and requires no OCR API key.
+
+The preview reads a single page with labeled invoice fields and a horizontal line-item table. It extracts invoice number and date, supplier name and GSTIN, subtotal, tax and grand total, plus product description, batch, expiry, quantity, unit rate, GST percentage and amount for each recognized row.
+
+## Try the sample
+
+Install the .NET 10 SDK. The sample CLI accepts PNG and JPEG images. For a single-page PDF, install Poppler and put its `pdftoppm` executable on your PATH. The CLI renders the page locally and prints the extracted fields and review flags as JSON.
+
+```sh
+dotnet run --project samples/InvoiceOcrNet.Cli -- samples/fixtures/pharmacy-invoice.png
+dotnet run --project samples/InvoiceOcrNet.Cli -- samples/fixtures/pharmacy-invoice.pdf
+```
+
+The fixtures are fictional. Run the image-to-fields check with:
+
+```sh
+dotnet run --project tests/InvoiceOcrNet.Checks -- samples/fixtures/pharmacy-invoice.png
+```
+
+## Use it in a .NET app
+
+Add a project reference to `src/InvoiceOcrNet/InvoiceOcrNet.csproj` while developing against the source. Reference RapidOcrNet 4.2.0 directly from the host project as well, so its build targets copy the OCR models into your app output and publish directories. The library accepts image paths, including pages that your application rasterizes from PDFs.
+
+```csharp
+using InvoiceOcrNet;
+
+using var reader = new PurchaseInvoiceReader();
+PurchaseInvoice draft = reader.ReadImage("purchase-invoice.png");
+
+Console.WriteLine($"{draft.InvoiceNumber}: {draft.LineItems.Count} lines");
+foreach (string reason in draft.ReviewReasons)
+    Console.WriteLine(reason);
+```
+
+Reuse the reader across documents to avoid reloading the OCR models. Calls using the same reader serialize OCR inference. For an HMIS integration, map the result to a GRN draft, match products against your catalog, and confirm quantities received and the extracted values during review.
+
+## Preview scope
+
+The parser expects an English-label layout with a recognizable item, quantity and amount header, and separate footer rows. It keeps expiry as printed and uses day-first dates for Indian-style dates. Unknown or ambiguous fields are returned as null. Review flags surface low OCR confidence, skipped rows, missing values and total mismatches. Verify results against your supplier layouts before relying on them in production.
+
+Multi-page invoices, wrapped line items, standalone GRN documents and ledger extraction are outside this preview. The package can be built locally with `dotnet pack src/InvoiceOcrNet -c Release`.
+
+## License
+
+Apache-2.0. InvoiceOcrNet uses [RapidOcrNet](https://github.com/BobLd/RapidOcrNet) for OCR. The upstream project documents its credits for RapidOCR, PaddleOCR models, PdfPig and PContour in its [README](https://github.com/BobLd/RapidOcrNet#notice).
