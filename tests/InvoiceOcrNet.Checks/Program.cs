@@ -21,26 +21,8 @@ Expect("Second line", new PurchaseInvoiceLine("Digital Thermometer", "DT201", "0
 
 Expect("Review reasons", 0, invoice.ReviewReasons.Count);
 
-var ambiguous = PurchaseInvoiceParser.Parse([
-    At("Invoice No: INV-1048", 0, 10),
-    At("Invoice No: INV-1049", 0, 30),
-    At("Date: 04/12/2026", 0, 50),
-    At("Due Date: 04/01/2027", 0, 70),
-    At("Bill To: Demo Hospital GSTIN: 27ABCDE1234F1Z5", 0, 90),
-    At("Item", 0, 110), At("Qty", 100, 110), At("Amount", 200, 110),
-    At("Sample item", 0, 130), At("1", 100, 130), At("10,00", 200, 130),
-    At("Subtotal 10.00", 0, 150), At("Total GST 1.00", 0, 170), At("Grand Total 15.00", 0, 190)
-]);
-Expect<string?>("Conflicting invoice numbers", null, ambiguous.InvoiceNumber);
-Expect("Day-first invoice date", new DateOnly(2026, 12, 4), ambiguous.InvoiceDate);
-Expect<string?>("Buyer GSTIN excluded", null, ambiguous.SupplierGstin);
-Expect<decimal?>("Malformed amount excluded", null, ambiguous.LineItems.Single().Amount);
-Expect("Grand total mismatch flagged", true,
-    ambiguous.ReviewReasons.Any(reason => reason.StartsWith("Subtotal plus tax")));
-
-Console.WriteLine("Synthetic invoice extraction and parser checks passed.");
-
-static OcrToken At(string text, int x, int y) => new(text, x, y, y + 10, 0.99f);
+// Parser-only cases live in tests/InvoiceOcrNet.Tests (run with `dotnet test`).
+Console.WriteLine("Synthetic invoice OCR extraction check passed.");
 
 static void Expect<T>(string field, T expected, T actual)
 {

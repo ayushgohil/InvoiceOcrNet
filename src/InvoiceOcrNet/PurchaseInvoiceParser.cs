@@ -3,7 +3,7 @@ using System.Text.RegularExpressions;
 
 namespace InvoiceOcrNet;
 
-internal readonly record struct OcrToken(string Text, int X, int Top, int Bottom, float? Score)
+internal readonly record struct OcrToken(string Text, int X, int Top, int Bottom, float? Score, int? Right = null)
 {
     public double Middle => (Top + (double)Bottom) / 2;
     public int Height => Math.Max(1, Bottom - Top);
@@ -24,9 +24,19 @@ internal static partial class PurchaseInvoiceParser
         ["gst"] = "tax", ["gst%"] = "tax", ["tax%"] = "tax",
         ["amount"] = "amount", ["lineamount"] = "amount", ["netamount"] = "amount",
         ["sr"] = "ignored", ["srno"] = "ignored", ["sno"] = "ignored",
-        ["hsn"] = "ignored", ["mrp"] = "ignored", ["disc%"] = "ignored",
-        ["discount"] = "ignored", ["free"] = "ignored", ["uom"] = "ignored"
+        ["hsn"] = "ignored", ["hsncode"] = "ignored", ["mrp"] = "ignored", ["disc%"] = "ignored",
+        ["dis%"] = "ignored", ["disc"] = "ignored", ["dis"] = "ignored",
+        ["discount"] = "ignored", ["free"] = "ignored", ["freeqty"] = "ignored", ["fqty"] = "ignored",
+        ["uom"] = "ignored", ["pack"] = "ignored", ["packing"] = "ignored", ["packsize"] = "ignored",
+        ["mfg"] = "ignored", ["mfr"] = "ignored", ["mfgr"] = "ignored", ["manufacturer"] = "ignored",
+        ["company"] = "ignored", ["scheme"] = "ignored", ["schm"] = "ignored",
+        ["ptr"] = "ignored", ["pts"] = "ignored", ["srp"] = "ignored",
+        ["cgst"] = "ignored", ["cgst%"] = "ignored", ["sgst"] = "ignored", ["sgst%"] = "ignored",
+        ["igst"] = "ignored", ["igst%"] = "ignored",
+        ["taxable"] = "ignored", ["taxablevalue"] = "ignored", ["taxableamount"] = "ignored"
     };
+
+    private static bool IsTextColumn(string name) => name is "description" or "batch" or "expiry";
 
     private static readonly string[] DateFormats =
         ["d/M/yyyy", "d-M-yyyy", "d.M.yyyy", "yyyy-MM-dd", "d MMM yyyy", "d-MMM-yyyy"];
@@ -38,8 +48,8 @@ internal static partial class PurchaseInvoiceParser
         var headerIndex = rows.FindIndex(row => FindColumns(row) is not null);
         var heading = rows.Take(headerIndex < 0 ? rows.Count : headerIndex).Select(ReadText).ToArray();
 
-        var invoiceNumber = ReadUnique(heading, @"(?:tax\s+)?invoice\s*(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/_-]*)\b");
-        var dateText = ReadUnique(heading, @"(?:\binvoice\s+date|^date)\s*[:#-]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}[ -][A-Z]{3}[ -]\d{4})\b");
+        var invoiceNumber = ReadUnique(heading, @"\b(?:(?:tax\s+)?invoice|bill|inv\.?)\s*(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/_-]*)\b");
+        var dateText = ReadUnique(heading, @"(?:\binvoice\s+date|\bbill\s+date|^date)\s*[:#-]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}[ -][A-Z]{3}[ -]\d{4})\b");
         DateOnly? invoiceDate = DateOnly.TryParseExact(dateText, DateFormats, CultureInfo.InvariantCulture,
             DateTimeStyles.None, out var parsedDate) ? parsedDate : null;
         var supplier = ReadUnique(heading, @"(?:supplier|vendor)(?:\s+name)?\s*:\s*(.+?)(?=\s+(?:gstin|invoice|date)\b|$)");
@@ -50,9 +60,9 @@ internal static partial class PurchaseInvoiceParser
         var tax = ReadMoney(footer, @"(?:total\s+(?:gst|tax)|(?:gst|tax)\s+total)");
         if (tax is null)
         {
-            var cgst = ReadMoney(footer, "cgst");
-            var sgst = ReadMoney(footer, "sgst");
-            var igst = ReadMoney(footer, "igst");
+            var cgst = SumMoney(footer, "cgst");
+            var sgst = SumMoney(footer, "sgst");
+            var igst = SumMoney(footer, "igst");
             tax = (cgst, sgst, igst) switch
             {
                 ({ } central, { } state, null) => central + state,
@@ -60,6 +70,7 @@ internal static partial class PurchaseInvoiceParser
                 _ => null
             };
         }
+        var roundOff = ReadMoney(footer, RoundOffLabel);
         var total = ReadMoney(footer, @"grand\s+total|invoice\s+total|net\s+payable|amount\s+payable");
 
         var review = new List<string>();
@@ -95,11 +106,16 @@ internal static partial class PurchaseInvoiceParser
         if (lines.Count > 0 && lines.All(line => line.Amount.HasValue) && subtotal is { } net
             && Math.Abs(lines.Sum(line => line.Amount!.Value) - net) > 0.05m)
             review.Add("Line amounts do not match the subtotal.");
-        if (subtotal is { } beforeTax && tax is { } taxAmount && total is { } gross
-            && Math.Abs(beforeTax + taxAmount - gross) > 0.05m)
-            review.Add("Subtotal plus tax does not match the grand total. Check rounding or adjustments.");
+        if (subtotal is { } beforeTax && tax is { } taxAmount && total is { } gross)
+        {
+            // A printed round-off may be signed or unsigned, so accept either direction.
+            var gap = gross - (beforeTax + taxAmount);
+            var adjustment = roundOff ?? 0m;
+            if (Math.Abs(gap - adjustment) > 0.05m && Math.Abs(gap + adjustment) > 0.05m)
+                review.Add("Subtotal plus tax does not match the grand total. Check rounding or adjustments.");
+        }
 
-        return new PurchaseInvoice(invoiceNumber, invoiceDate, supplier, gstin, subtotal, tax, total,
+        return new PurchaseInvoice(invoiceNumber, invoiceDate, supplier, gstin, subtotal, tax, total, roundOff,
             lines.AsReadOnly(), review.Distinct().ToArray());
     }
 
@@ -127,9 +143,9 @@ internal static partial class PurchaseInvoiceParser
         return rows;
     }
 
-    private static List<(string Name, int Left)>? FindColumns(List<OcrToken> row)
+    private static List<(string Name, int Left, int? Right)>? FindColumns(List<OcrToken> row)
     {
-        var columns = new List<(string Name, int Left)>();
+        var columns = new List<(string Name, int Left, int? Right)>();
         var offset = row.Select(word => word.Height).Order().ElementAt(row.Count / 2);
         for (var i = 0; i < row.Count; i++)
         {
@@ -141,10 +157,11 @@ internal static partial class PurchaseInvoiceParser
                 key += next;
             }
 
+            var combined = key.Length > current.Length;
             if (ColumnNames.TryGetValue(key, out var name))
-                columns.Add((name, row[i].X - offset / 2));
+                columns.Add((name, row[i].X - offset / 2, combined ? row[i + 1].Right : row[i].Right));
 
-            if (key.Length > current.Length)
+            if (combined)
                 i++;
         }
 
@@ -155,9 +172,29 @@ internal static partial class PurchaseInvoiceParser
             && columns.Any(c => c.Name == "amount") ? columns : null;
     }
 
-    private static PurchaseInvoiceLine? ReadLine(List<OcrToken> row, List<(string Name, int Left)> columns)
+    // Left-aligned text sits at or right of its header's left edge. Numbers are often right-aligned
+    // instead, so they start left of the header but end inside it.
+    private static int AssignColumn(OcrToken token, List<(string Name, int Left, int? Right)> columns)
     {
-        var cells = row.GroupBy(token => columns.FindLastIndex(column => column.Left <= token.X))
+        if (token.Right is { } tokenRight)
+        {
+            for (var i = 0; i < columns.Count; i++)
+            {
+                var (name, left, headerRight) = columns[i];
+                if (IsTextColumn(name) || headerRight is not { } right || token.X >= left)
+                    continue;
+
+                if (tokenRight >= left && tokenRight <= right + token.Height)
+                    return i;
+            }
+        }
+
+        return columns.FindLastIndex(column => column.Left <= token.X);
+    }
+
+    private static PurchaseInvoiceLine? ReadLine(List<OcrToken> row, List<(string Name, int Left, int? Right)> columns)
+    {
+        var cells = row.GroupBy(token => AssignColumn(token, columns))
             .Where(group => group.Key >= 0 && columns[group.Key].Name != "ignored")
             .ToDictionary(group => columns[group.Key].Name, group => ReadText(group));
 
@@ -170,7 +207,7 @@ internal static partial class PurchaseInvoiceParser
 
         return new PurchaseInvoiceLine(description, cells.GetValueOrDefault("batch"),
             cells.GetValueOrDefault("expiry"), quantity, rate,
-            ParseNumber(cells.GetValueOrDefault("tax")?.TrimEnd('%')), amount);
+            ParseNumber(cells.GetValueOrDefault("tax")?.TrimEnd('%').Trim()), amount);
     }
 
     private static string ReadText(IEnumerable<OcrToken> words) => string.Join(' ', words.Select(word => word.Text));
@@ -198,15 +235,31 @@ internal static partial class PurchaseInvoiceParser
         return ReadUnique(seller, @"\bGSTIN\s*:?\s*" + gstin)?.ToUpperInvariant();
     }
 
+    private const string RoundOffLabel = @"round(?:ing)?[\s-]*off";
+
     private const string FooterLabel =
-        @"sub[\s-]*total|taxable\s+(?:total|value|amount)|total\s+(?:gst|tax)|(?:gst|tax)\s+total|cgst|sgst|igst|grand\s+total|invoice\s+total|net\s+payable|amount\s+payable";
+        @"sub[\s-]*total|taxable\s+(?:total|value|amount)|total\s+(?:gst|tax)|(?:gst|tax)\s+total|cgst|sgst|igst|" + RoundOffLabel + @"|grand\s+total|invoice\s+total|net\s+payable|amount\s+payable";
 
     private static bool IsFooter(string row) =>
         Regex.IsMatch(row, @"^(?:" + FooterLabel + @")\b(?:\s*[:=-]?\s*(?:₹|INR|Rs\.?)?\s*[-+]?\d|\s*:?\s*$)",
             RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
+    // A label may be followed by a tax rate such as "CGST 9%" or "CGST @ 2.5%" before the amount.
     private static decimal? ReadMoney(IEnumerable<string> footer, string label) =>
-        ParseNumber(ReadUnique(footer, @"^(?:" + label + @")\b\s*[:=]?\s*(?:₹|INR|Rs\.?)?\s*([+-]?\d[\d,.]*)\s*$"));
+        ParseNumber(ReadUnique(footer, @"^(?:" + label + @")\b(?:\s*@?\s*\d+(?:\.\d+)?\s*%)?\s*[:=]?\s*(?:₹|INR|Rs\.?)?\s*([+-]?\d[\d,.]*)\s*$"));
+
+    // Sums one amount per matching row, for invoices that list a row for each tax slab.
+    // Any matching row without a readable amount makes the whole sum unknown.
+    private static decimal? SumMoney(string[] footer, string label)
+    {
+        var matching = footer.Where(row => Regex.IsMatch(row, @"^(?:" + label + @")\b",
+            RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).ToArray();
+        if (matching.Length == 0)
+            return null;
+
+        var amounts = matching.Select(row => ReadMoney([row], label)).ToArray();
+        return amounts.All(amount => amount.HasValue) ? amounts.Sum(amount => amount!.Value) : null;
+    }
 
     private static decimal? ParseNumber(string? text)
     {

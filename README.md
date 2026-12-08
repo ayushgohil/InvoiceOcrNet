@@ -2,7 +2,7 @@
 
 InvoiceOcrNet is an open-source .NET 10 library for extracting structured data from Indian pharmacy purchase invoices. It runs locally with [RapidOcrNet](https://github.com/BobLd/RapidOcrNet) and requires no OCR API key.
 
-The preview reads a single page with labeled invoice fields and a horizontal line-item table. It extracts invoice number and date, supplier name and GSTIN, subtotal, tax and grand total, plus product description, batch, expiry, quantity, unit rate, GST percentage and amount for each recognized row.
+The preview reads a single page with labeled invoice fields and a horizontal line-item table. It extracts invoice number and date, supplier name and GSTIN, subtotal, tax, round-off and grand total, plus product description, batch, expiry, quantity, unit rate, GST percentage and amount for each recognized row.
 
 ## Try the sample
 
@@ -13,7 +13,13 @@ dotnet run --project samples/InvoiceOcrNet.Cli -- samples/fixtures/pharmacy-invo
 dotnet run --project samples/InvoiceOcrNet.Cli -- samples/fixtures/pharmacy-invoice.pdf
 ```
 
-The fixtures are fictional. Run the image-to-fields check with:
+The fixtures are fictional. Run the parser unit tests, which need no OCR models, with:
+
+```sh
+dotnet test tests/InvoiceOcrNet.Tests
+```
+
+Run the image-to-fields check with:
 
 ```sh
 dotnet run --project tests/InvoiceOcrNet.Checks -- samples/fixtures/pharmacy-invoice.png

@@ -7,5 +7,6 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/InvoiceOcrNet.Checks/InvoiceOcrNet.Checks.csproj" />
+    <Project Path="tests/InvoiceOcrNet.Tests/InvoiceOcrNet.Tests.csproj" />
   </Folder>
 </Solution>

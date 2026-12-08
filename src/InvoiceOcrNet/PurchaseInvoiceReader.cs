@@ -50,7 +50,7 @@ public sealed class PurchaseInvoiceReader : IDisposable
     }
 
     private static OcrToken ToToken(string text, SKPointI[] points, float? score) =>
-        new(text, points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.Y), score);
+        new(text, points.Min(p => p.X), points.Min(p => p.Y), points.Max(p => p.Y), score, points.Max(p => p.X));
 
     public void Dispose()
     {

@@ -15,5 +15,6 @@
     <PackageReference Include="RapidOcrNet" Version="4.2.0" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <InternalsVisibleTo Include="InvoiceOcrNet.Checks" />
+    <InternalsVisibleTo Include="InvoiceOcrNet.Tests" />
   </ItemGroup>
 </Project>

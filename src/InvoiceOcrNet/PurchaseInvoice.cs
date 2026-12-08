@@ -8,6 +8,7 @@ public sealed record PurchaseInvoice(
     decimal? Subtotal,
     decimal? TaxTotal,
     decimal? GrandTotal,
+    decimal? RoundOff,
     IReadOnlyList<PurchaseInvoiceLine> LineItems,
     IReadOnlyList<string> ReviewReasons);
 
