@@ -2,11 +2,11 @@
 
 InvoiceOcrNet is an open-source .NET 10 library for extracting structured data from Indian pharmacy purchase invoices. It runs locally with [RapidOcrNet](https://github.com/BobLd/RapidOcrNet) and requires no OCR API key.
 
-The preview reads a single page with labeled invoice fields and a horizontal line-item table. It extracts invoice number and date, supplier name and GSTIN, subtotal, tax, round-off and grand total, plus product description, batch, expiry, quantity, unit rate, GST percentage and amount for each recognized row.
+The preview reads images and multi-page PDFs with labeled invoice fields and a horizontal line-item table. It extracts invoice number and date, supplier name and GSTIN, subtotal, tax, round-off and grand total, plus product description, batch, expiry, quantity, unit rate, GST percentage and amount for each recognized row.
 
 ## Try the sample
 
-Install the .NET 10 SDK. The sample CLI accepts PNG and JPEG images. For a single-page PDF, install Poppler and put its `pdftoppm` executable on your PATH. The CLI renders the page locally and prints the extracted fields and review flags as JSON.
+Install the .NET 10 SDK. The sample CLI accepts PNG and JPEG images. For PDFs, install Poppler and put its `pdftoppm` executable on your PATH. The CLI renders pages locally and prints the extracted fields and review flags as JSON.
 
 ```sh
 dotnet run --project samples/InvoiceOcrNet.Cli -- samples/fixtures/pharmacy-invoice.png
@@ -27,13 +27,13 @@ dotnet run --project tests/InvoiceOcrNet.Checks -- samples/fixtures/pharmacy-inv
 
 ## Use it in a .NET app
 
-Add a project reference to `src/InvoiceOcrNet/InvoiceOcrNet.csproj` while developing against the source. Reference RapidOcrNet 4.2.0 directly from the host project as well, so its build targets copy the OCR models into your app output and publish directories. The library accepts image paths, including pages that your application rasterizes from PDFs.
+Add a project reference to `src/InvoiceOcrNet/InvoiceOcrNet.csproj` while developing against the source. Reference RapidOcrNet 4.2.0 directly from the host project as well, so its build targets copy the OCR models into your app output and publish directories. ReadAsync accepts paths, byte arrays and streams (from the current position, left open). PDF input requires Poppler's pdftoppm on PATH. Temporary files include all rendered pages and are removed after processing. Cancellation interrupts copying and external tools, and takes effect between OCR calls. Set EnhanceScans = true on construction for optional ImageMagick 7 (magick on PATH) orientation retries, deskew and median filtering. The reader compares recognized fields and review counts against the original. Verify enhanced results before use.
 
 ```csharp
 using InvoiceOcrNet;
 
 using var reader = new PurchaseInvoiceReader();
-PurchaseInvoice draft = reader.ReadImage("purchase-invoice.png");
+PurchaseInvoice draft = await reader.ReadAsync("purchase-invoice.pdf");
 
 Console.WriteLine($"{draft.InvoiceNumber}: {draft.LineItems.Count} lines");
 foreach (string reason in draft.ReviewReasons)
@@ -52,7 +52,9 @@ Line items also expose HSN code, manufacturer, pack size, MRP, free quantity, di
 
 Numeric day-first dates with two-digit years use 2000–2099. Explicit round-off signs are respected. Missing batches and expiry dates trigger review. Two adjacent header rows containing recognized labels can be combined. A nearby description-only row after an item is appended and flagged for verification.
 
-Multi-page invoices, other wrapped line items, standalone GRN documents and ledger extraction are outside this preview. The package can be built locally with `dotnet pack src/InvoiceOcrNet -c Release`.
+### v0.3 preview
+
+Use one invoice per PDF with a table header on each item page, supplier details on the first page and invoice totals on the last. Rows are appended in page order. Check page warnings for missing tables or conflicting identifiers. Repeated items are retained. Other wrapped line items, standalone GRN documents and ledger extraction are outside this preview. The package can be built locally with `dotnet pack src/InvoiceOcrNet -c Release`.
 
 ## License
 

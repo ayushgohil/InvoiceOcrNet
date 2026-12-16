@@ -3,8 +3,8 @@ using SkiaSharp;
 
 namespace InvoiceOcrNet;
 
-/// <summary>Reads single-page Indian pharmacy purchase invoices with local OCR.</summary>
-public sealed class PurchaseInvoiceReader : IDisposable
+/// <summary>Reads Indian pharmacy purchase invoices with local OCR.</summary>
+public sealed partial class PurchaseInvoiceReader : IDisposable
 {
     private readonly RapidOcr ocr = new();
     private readonly object gate = new();
@@ -29,7 +29,9 @@ public sealed class PurchaseInvoiceReader : IDisposable
     }
 
     /// <summary>Extracts a draft from a raster image such as a PNG or JPEG.</summary>
-    public PurchaseInvoice ReadImage(string path)
+    public PurchaseInvoice ReadImage(string path) => ReadPage(path, false, true);
+
+    private PurchaseInvoice ReadPage(string path, bool continuation, bool finalPage)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
 
@@ -46,7 +48,7 @@ public sealed class PurchaseInvoiceReader : IDisposable
                 : [ToToken(block.Text, block.BoxPoints, block.CharScores is { Length: > 0 } scores
                     ? scores.Average() : null)]);
 
-        return PurchaseInvoiceParser.Parse(words);
+        return PurchaseInvoiceParser.Parse(words, continuation, finalPage);
     }
 
     private static OcrToken ToToken(string text, SKPointI[] points, float? score) =>

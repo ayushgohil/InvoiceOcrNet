@@ -29,3 +29,18 @@ static void Expect<T>(string field, T expected, T actual)
     if (!EqualityComparer<T>.Default.Equals(expected, actual))
         throw new InvalidOperationException($"{field}: expected '{expected}', got '{actual}'.");
 }
+
+await using var stream = File.OpenRead(args[0]);
+var streamed = await reader.ReadAsync(stream);
+Expect("Stream number", invoice.InvoiceNumber, streamed.InvoiceNumber);
+Expect("Stream left open", true, stream.CanRead);
+var fromBytes = await reader.ReadAsync(await File.ReadAllBytesAsync(args[0]));
+Expect("Byte array total", invoice.GrandTotal, fromBytes.GrandTotal);
+using var cancellation = new CancellationTokenSource();
+cancellation.Cancel();
+try
+{
+    await reader.ReadAsync(stream, cancellation.Token);
+    throw new InvalidOperationException("Expected cancellation.");
+}
+catch (OperationCanceledException) { }
