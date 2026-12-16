@@ -6,6 +6,14 @@ namespace InvoiceOcrNet;
 /// <summary>Reads Indian pharmacy purchase invoices with local OCR.</summary>
 public sealed partial class PurchaseInvoiceReader : IDisposable
 {
+    private float threshold = 0.75f;
+    public float ConfidenceThreshold
+    {
+        get => threshold;
+        init => threshold = value is >= 0 and <= 1 ? value :
+            throw new ArgumentOutOfRangeException(nameof(ConfidenceThreshold));
+    }
+
     private readonly RapidOcr ocr = new();
     private readonly object gate = new();
     private bool disposed;
@@ -48,7 +56,7 @@ public sealed partial class PurchaseInvoiceReader : IDisposable
                 : [ToToken(block.Text, block.BoxPoints, block.CharScores is { Length: > 0 } scores
                     ? scores.Average() : null)]);
 
-        return PurchaseInvoiceParser.Parse(words, continuation, finalPage);
+        return PurchaseInvoiceParser.Parse(words, continuation, finalPage, ConfidenceThreshold);
     }
 
     private static OcrToken ToToken(string text, SKPointI[] points, float? score) =>

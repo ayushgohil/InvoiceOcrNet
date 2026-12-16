@@ -10,7 +10,15 @@ public sealed record PurchaseInvoice(
     decimal? GrandTotal,
     decimal? RoundOff,
     IReadOnlyList<PurchaseInvoiceLine> LineItems,
-    IReadOnlyList<string> ReviewReasons);
+    IReadOnlyList<string> ReviewReasons)
+{
+    public IReadOnlyList<FieldConfidence> Confidence { get; init; } = [];
+    public IReadOnlyList<InvoiceWarning> Warnings { get; init; } = [];
+    public bool RequiresReview => ReviewReasons.Count > 0 || Warnings.Count > 0;
+}
+
+public sealed record FieldConfidence(string Field, float Score, int? Line = null);
+public sealed record InvoiceWarning(string Code, string Field, string Message, int? Line = null);
 
 public sealed record PurchaseInvoiceLine(
     string Description,
