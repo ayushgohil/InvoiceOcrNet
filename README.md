@@ -56,6 +56,12 @@ Numeric day-first dates with two-digit years use 2000–2099. Explicit round-off
 
 Use one invoice per PDF with a table header on each item page, supplier details on the first page and invoice totals on the last. Rows are appended in page order. Check page warnings for missing tables or conflicting identifiers. Repeated items are retained. Other wrapped line items, standalone GRN documents and ledger extraction are outside this preview. The package can be built locally with `dotnet pack src/InvoiceOcrNet -c Release`.
 
+## Reviewing a draft in v0.4
+
+Set `ConfidenceThreshold` on the reader (0–1, default 0.75). Check `RequiresReview` and enumerate `Warnings` for code, field, message and optional one-based line number. Existing parser messages use REVIEW. Confidence entries use the minimum OCR score for a cell or matching header/footer row, including labels. Missing scores are omitted. Scores describe OCR evidence, not probabilities of correctness.
+
+Checks assume pre-tax amounts unless TaxableAmount is printed, a 0.05 tolerance and numeric month/year expiry (MM/YY or MM/YYYY). Expiry is compared to the invoice month or UTC month if undated. GSTIN validation checks the check digit only. A warning never changes the extracted value. The fictional fixture intentionally retains its invalid check digit.
+
 ## License
 
 Apache-2.0. InvoiceOcrNet uses [RapidOcrNet](https://github.com/BobLd/RapidOcrNet) for OCR. The upstream project documents its credits for RapidOCR, PaddleOCR models, PdfPig and PContour in its [README](https://github.com/BobLd/RapidOcrNet#notice).

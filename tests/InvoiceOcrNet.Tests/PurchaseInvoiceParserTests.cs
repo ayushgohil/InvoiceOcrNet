@@ -10,7 +10,7 @@ public class PurchaseInvoiceParserTests
     {
         var invoice = PurchaseInvoiceParser.Parse([
             At("Supplier: Example Pharma Supply", 0, 10),
-            At("Supplier GSTIN: 24ABCDE1234F1Z5", 0, 30),
+            At("Supplier GSTIN: 24ABCDE1234F1Z6", 0, 30),
             At("Invoice No: INV-1048", 0, 50),
             At("Invoice Date: 18/11/2026", 0, 70),
             At("Bill To: Demo Hospital", 0, 90),
@@ -28,7 +28,7 @@ public class PurchaseInvoiceParserTests
         Assert.Equal("INV-1048", invoice.InvoiceNumber);
         Assert.Equal(new DateOnly(2026, 11, 18), invoice.InvoiceDate);
         Assert.Equal("Example Pharma Supply", invoice.SupplierName);
-        Assert.Equal("24ABCDE1234F1Z5", invoice.SupplierGstin);
+        Assert.Equal("24ABCDE1234F1Z6", invoice.SupplierGstin);
         Assert.Equal(1250m, invoice.Subtotal);
         Assert.Equal(150m, invoice.TaxTotal);
         Assert.Equal(1400m, invoice.GrandTotal);

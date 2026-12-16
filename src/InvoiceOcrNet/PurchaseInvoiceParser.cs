@@ -11,7 +11,7 @@ internal readonly record struct OcrToken(string Text, int X, int Top, int Bottom
 
 internal static partial class PurchaseInvoiceParser
 {
-    private const float LowConfidence = 0.75f;
+
 
     private static readonly Dictionary<string, string> ColumnNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -51,7 +51,7 @@ internal static partial class PurchaseInvoiceParser
     private static readonly string[] DateFormats =
         ["d/M/yyyy", "d-M-yyyy", "d.M.yyyy", "yyyy-MM-dd", "d MMM yyyy", "d-MMM-yyyy"];
 
-    internal static PurchaseInvoice Parse(IEnumerable<OcrToken> input, bool continuation = false, bool finalPage = true)
+    internal static PurchaseInvoice Parse(IEnumerable<OcrToken> input, bool continuation = false, bool finalPage = true, float threshold = 0.75f)
     {
         var tokens = input.Where(token => !string.IsNullOrWhiteSpace(token.Text)).ToArray();
         var rows = GroupRows(tokens);
@@ -87,6 +87,14 @@ internal static partial class PurchaseInvoiceParser
         var roundOff = ParseNumber(roundText);
         var total = ReadMoney(footer, @"grand\s+total|invoice\s+total|net\s+payable|amount\s+payable");
 
+        var scores = new List<FieldConfidence>();
+        void Record(string field, IEnumerable<OcrToken> source, int? line = null)
+        {
+            var values = source.Select(t => t.Score).ToArray();
+            if (values.Length > 0 && values.All(v => v is >= 0 and <= 1))
+                scores.Add(new(field, values.Min()!.Value, line));
+        }
+
         var review = new List<string>();
         if (!continuation && invoiceNumber is null) review.Add("Invoice number is missing or ambiguous.");
         if (!continuation && invoiceDate is null) review.Add("Invoice date is missing or ambiguous.");
@@ -94,8 +102,6 @@ internal static partial class PurchaseInvoiceParser
         if (!continuation && gstin is null) review.Add("Supplier GSTIN is missing or ambiguous.");
         if (finalPage && (subtotal is null || tax is null || total is null))
             review.Add("Invoice totals are incomplete or ambiguous.");
-        if (tokens.Any(token => token.Score is < LowConfidence))
-            review.Add("Some text has low OCR confidence.");
 
         var lines = new List<PurchaseInvoiceLine>();
         if (headerIndex >= 0)
@@ -110,6 +116,13 @@ internal static partial class PurchaseInvoiceParser
                 if (ReadLine(rows[index], columns) is { } line)
                 {
                     lines.Add(line);
+                    foreach (var cell in rows[index].GroupBy(t => AssignColumn(t, columns)))
+                    {
+                        if (cell.Key < 0) continue;
+                        var name = columns[cell.Key].Name;
+                        if (name == "ignored") continue;
+                        Record(FieldName(name), cell, lines.Count);
+                    }
                     if (string.IsNullOrWhiteSpace(line.Batch))
                         review.Add($"Line {lines.Count} is missing a batch number.");
                     if (string.IsNullOrWhiteSpace(line.Expiry))
@@ -123,6 +136,12 @@ internal static partial class PurchaseInvoiceParser
                     {
                         Description = lines[^1].Description + " " + ReadText(rows[index])
                     };
+                    var previous = scores.Find(x => x.Line == lines.Count && x.Field == "description");
+                    if (previous != null)
+                    {
+                        scores.Remove(previous);
+                        Record("description", rows[index].Append(new OcrToken("", 0, 0, 0, previous.Score)), lines.Count);
+                    }
                     review.Add($"Verify wrapped description on line {lines.Count}.");
                 }
                 else
@@ -146,9 +165,52 @@ internal static partial class PurchaseInvoiceParser
                 review.Add("Subtotal plus tax does not match the grand total. Check rounding or adjustments.");
         }
 
-        return new PurchaseInvoice(invoiceNumber, invoiceDate, supplier, gstin, subtotal, tax, total, roundOff,
-            lines.AsReadOnly(), review.Distinct().ToArray());
+        var head = rows.Take(heading.Length);
+        var tail = rows.Skip(rows.Count - footer.Length);
+        void Capture(string field, object? value, IEnumerable<List<OcrToken>> section, string pattern)
+        {
+            if (value == null) return;
+            Record(field, section.Where(row => Regex.IsMatch(ReadText(row), pattern,
+                RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)).SelectMany(row => row));
+        }
+        if (!continuation)
+        {
+            Capture("invoiceNumber", invoiceNumber, head, @"\b(?:invoice|bill|inv\.?)\s*(?:no|number|#)");
+            Capture("invoiceDate", invoiceDate, head, @"(?:\binvoice\s+date|\bbill\s+date|^date)");
+            Capture("supplierName", supplier, head, @"(?:supplier|vendor)(?:\s+name)?\s*:");
+            Capture("supplierGstin", gstin, head, Regex.Escape(gstin ?? ""));
+        }
+        if (finalPage)
+        {
+            Capture("subtotal", subtotal, tail, @"^(?:sub[\s-]*total|taxable\s+(?:total|value|amount))\b");
+            Capture("taxTotal", tax, tail, @"^(?:total\s+(?:gst|tax)|(?:gst|tax)\s+total|[csi]gst)\b");
+            Capture("grandTotal", total, tail, @"^(?:grand\s+total|invoice\s+total|net\s+payable|amount\s+payable)\b");
+            Capture("roundOff", roundOff, tail, "^" + RoundOffLabel);
+        }
+        var draft = new PurchaseInvoice(invoiceNumber, invoiceDate, supplier, gstin, subtotal, tax, total, roundOff,
+            lines.AsReadOnly(), review.Distinct().ToArray()) { Confidence = scores.AsReadOnly() };
+        return !continuation && finalPage ? InvoiceValidation.Check(draft, threshold) : draft;
     }
+
+    private static string FieldName(string column) => column switch
+    {
+        "rate" => "unitRate", "tax" => "taxPercent",
+        "hsncode" => "hsnCode",
+        "manufacturer" => "manufacturer",
+        "packsize" => "packSize",
+        "mrp" => "mrp",
+        "freequantity" => "freeQuantity",
+        "discountpercent" => "discountPercent",
+        "discountamount" => "discountAmount",
+        "taxableamount" => "taxableAmount",
+        "cgstamount" => "cgstAmount",
+        "sgstamount" => "sgstAmount",
+        "igstamount" => "igstAmount",
+        "cgstpercent" => "cgstPercent",
+        "sgstpercent" => "sgstPercent",
+        "igstpercent" => "igstPercent",
+        _ => column
+    };
 
     // Only combine adjacent bands made entirely of header labels.
     private static void MergeSplitHeader(List<List<OcrToken>> rows)

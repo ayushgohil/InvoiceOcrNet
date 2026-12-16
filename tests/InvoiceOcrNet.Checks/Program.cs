@@ -1,6 +1,6 @@
 using InvoiceOcrNet;
 
-if (args.Length != 1)
+if (args.Length is < 1 or > 2)
     throw new ArgumentException("Pass the path to the synthetic pharmacy invoice PNG.");
 
 using var reader = new PurchaseInvoiceReader();
@@ -19,7 +19,8 @@ Expect("First line", new PurchaseInvoiceLine("Paracetamol 500 mg", "PX104", "08/
 Expect("Second line", new PurchaseInvoiceLine("Digital Thermometer", "DT201", "09/2028", 10, 75, 12, 750),
     invoice.LineItems[1]);
 
-Expect("Review reasons", 0, invoice.ReviewReasons.Count);
+Expect("Review reasons", 1, invoice.ReviewReasons.Count);
+Expect("Synthetic GSTIN checksum", "GSTIN_CHECKSUM", invoice.Warnings.Single().Code);
 
 // Parser-only cases live in tests/InvoiceOcrNet.Tests (run with `dotnet test`).
 Console.WriteLine("Synthetic invoice OCR extraction check passed.");
@@ -44,3 +45,14 @@ try
     throw new InvalidOperationException("Expected cancellation.");
 }
 catch (OperationCanceledException) { }
+
+if (args.Length == 2)
+{
+    var repeated = await reader.ReadAsync(args[1]);
+    Expect("Two PDF pages", 4, repeated.LineItems.Count);
+    Expect("Second page scores", true, repeated.Confidence.Any(c => c.Line == 4));
+    Expect("Repeated page subtotal warning", true, repeated.ReviewReasons.Any(r => r.StartsWith("Combined")));
+    using var enhanced = new PurchaseInvoiceReader { EnhanceScans = true };
+    var cleaned = await enhanced.ReadAsync(args[0]);
+    Expect("Enhanced scan", invoice.InvoiceNumber, cleaned.InvoiceNumber);
+}

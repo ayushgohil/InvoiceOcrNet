@@ -19,3 +19,14 @@ jobs:
         run: dotnet test tests/InvoiceOcrNet.Tests -c Release --no-build
       - name: OCR extraction check
         run: dotnet run --project tests/InvoiceOcrNet.Checks -c Release --no-build -- samples/fixtures/pharmacy-invoice.png
+      - name: Exercise PDF rendering and scan cleanup
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y poppler-utils imagemagick
+          if ! command -v magick; then
+            mkdir -p "$RUNNER_TEMP/ocr-bin"
+            ln -s "$(command -v convert)" "$RUNNER_TEMP/ocr-bin/magick"
+            export PATH="$RUNNER_TEMP/ocr-bin:$PATH"
+          fi
+          pdfunite samples/fixtures/pharmacy-invoice.pdf samples/fixtures/pharmacy-invoice.pdf "$RUNNER_TEMP/double.pdf"
+          dotnet run --project tests/InvoiceOcrNet.Checks -c Release --no-build -- samples/fixtures/pharmacy-invoice.png "$RUNNER_TEMP/double.pdf"

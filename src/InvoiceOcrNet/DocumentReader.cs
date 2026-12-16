@@ -69,7 +69,7 @@ public sealed partial class PurchaseInvoiceReader
                 drafts.Add(candidate);
             }
             cancellationToken.ThrowIfCancellationRequested();
-            return Combine(drafts);
+            return Combine(drafts, ConfidenceThreshold);
         }
         finally
         {
@@ -93,7 +93,7 @@ public sealed partial class PurchaseInvoiceReader
         throw new InvalidDataException("Expected PDF, PNG or JPEG content.");
     }
 
-    internal static PurchaseInvoice Combine(IReadOnlyList<PurchaseInvoice> pages)
+    internal static PurchaseInvoice Combine(IReadOnlyList<PurchaseInvoice> pages, float threshold = 0.75f)
     {
         var first = pages[0];
         if (pages.Count == 1) return first;
@@ -111,11 +111,19 @@ public sealed partial class PurchaseInvoiceReader
         if (last.Subtotal is decimal subtotal && lines.Length > 0 && lines.All(l => l.Amount.HasValue)
             && Math.Abs(lines.Sum(l => l.Amount!.Value) - subtotal) > 0.05m)
             warnings.Add("Combined line amounts do not match the invoice subtotal.");
-        return first with
+        var scores = new List<FieldConfidence>();
+        int offset = 0;
+        foreach (var page in pages)
+        {
+            scores.AddRange(page.Confidence.Select(c => c with { Line = c.Line + offset }));
+            offset += page.LineItems.Count;
+        }
+        return InvoiceValidation.Check(first with
         {
             LineItems = lines, ReviewReasons = warnings.AsReadOnly(), Subtotal = last.Subtotal,
-            TaxTotal = last.TaxTotal, GrandTotal = last.GrandTotal, RoundOff = last.RoundOff
-        };
+            TaxTotal = last.TaxTotal, GrandTotal = last.GrandTotal, RoundOff = last.RoundOff,
+            Confidence = scores.AsReadOnly()
+        }, threshold);
     }
 
     private static async Task RunAsync(string tool, CancellationToken token, params string[] args)
