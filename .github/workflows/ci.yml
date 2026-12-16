@@ -30,3 +30,16 @@ jobs:
           fi
           pdfunite samples/fixtures/pharmacy-invoice.pdf samples/fixtures/pharmacy-invoice.pdf "$RUNNER_TEMP/double.pdf"
           dotnet run --project tests/InvoiceOcrNet.Checks -c Release --no-build -- samples/fixtures/pharmacy-invoice.png "$RUNNER_TEMP/double.pdf"
+      - name: Test web API and browser review flow
+        timeout-minutes: 6
+        run: |
+          npm install --prefix "$RUNNER_TEMP/web-tests" --no-save --ignore-scripts playwright-core@1.56.1
+          export NODE_PATH="$RUNNER_TEMP/web-tests/node_modules"
+          export PLAYGROUND_URL=http://127.0.0.1:5080
+          export LONG_PDF="$RUNNER_TEMP/long.pdf"
+          pdfunite $(printf 'samples/fixtures/pharmacy-invoice.pdf %.0s' {1..13}) "$LONG_PDF"
+          dotnet run --project samples/InvoiceOcrNet.Web -c Release --no-build -- --urls "$PLAYGROUND_URL" &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --fail --silent --retry 15 --retry-delay 1 --retry-connrefused "$PLAYGROUND_URL/" -o /dev/null
+          node tests/web-smoke.cjs

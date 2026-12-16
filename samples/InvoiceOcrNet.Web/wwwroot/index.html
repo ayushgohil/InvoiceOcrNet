@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en-IN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Invoice review · InvoiceOcrNet</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script type="module" src="/app.js"></script>
+</head>
+<body>
+  <header>
+    <nav class="wrap">
+      <a class="brand" href="/"><span data-icon="scan"></span>InvoiceOcrNet</a>
+      <div class="navlinks">
+        <button id="api"><span data-icon="code"></span>API guide</button>
+        <a class="github" href="https://github.com/ayushgohil/InvoiceOcrNet" target="_blank" rel="noopener">GitHub <span data-icon="external"></span></a>
+      </div>
+    </nav>
+  </header>
+  <main class="wrap">
+    <div class="heading">
+      <h1>Invoice review</h1>
+      <div class="actions">
+        <div class="menu">
+          <button class="btn" id="export" aria-expanded="false" aria-controls="choices" disabled><span data-icon="download"></span>Export <span data-icon="down"></span></button>
+          <div id="choices" hidden>
+            <button id="jsonSave">Invoice JSON</button>
+            <button id="csvSave">Line items CSV</button>
+          </div>
+        </div>
+        <button class="btn primary" id="upload"><span data-icon="upload"></span>Upload invoice</button>
+      </div>
+    </div>
+    <aside id="error" role="alert" hidden></aside>
+    <div class="columns">
+      <section class="panel source" aria-label="Invoice preview">
+        <div class="bar">
+          <span data-icon="file"></span>
+          <strong id="filename">Invoice preview</strong>
+          <span id="sampleTag" hidden>Sample</span>
+          <button id="expand" hidden class="square" title="Expand preview" aria-label="Expand preview"><span data-icon="expand"></span></button>
+        </div>
+        <div id="stage">
+          <div id="paper"><img id="image" alt="Source invoice" hidden></div>
+          <iframe id="pdf" title="Invoice PDF" hidden></iframe>
+          <div id="drop" hidden>Drop an invoice to extract</div>
+        </div>
+        <div class="viewer-tools">
+          <div id="zoomTools" hidden>
+            <button id="minus" class="square" aria-label="Zoom out"><span data-icon="minus"></span></button>
+            <output id="zoom">100%</output>
+            <button id="plus" class="square" aria-label="Zoom in"><span data-icon="plus"></span></button>
+            <button id="fit" class="square" aria-label="Fit image" title="Fit image"><span data-icon="fit"></span></button>
+          </div>
+          <a id="openFile" hidden target="_blank" rel="noopener">Open original <span data-icon="external"></span></a>
+        </div>
+      </section>
+      <section class="panel data" aria-label="Extracted data" aria-busy="true">
+        <div class="bar">
+          <div class="tabs">
+            <button id="fieldsTab" aria-pressed="true">Extracted fields</button>
+            <button id="jsonTab" aria-pressed="false" disabled>JSON</button>
+          </div>
+          <button id="revert" hidden><span data-icon="undo"></span>Reset edits</button>
+        </div>
+        <div id="status" role="status"><span class="spinner"></span><span id="progress">Reading sample invoice…</span><button id="cancel">Cancel</button></div>
+        <div id="fieldsView" hidden>
+          <details id="issues"><summary><span data-icon="warn"></span><span id="count"></span><span data-icon="down"></span></summary><div id="warnings"></div></details>
+          <div id="fields" class="grid"></div>
+        </div>
+        <div id="jsonView" hidden>
+          <button id="copy" class="btn">Copy JSON</button>
+          <pre id="json"></pre>
+        </div>
+      </section>
+    </div>
+    <section class="panel items" hidden>
+      <div class="bar"><h2>Line items</h2><span id="itemCount"></span>
+        <button id="add"><span data-icon="plus"></span>Add item</button>
+      </div>
+      <div class="scroll">
+        <table>
+          <thead><tr><th>Description</th><th>Batch</th><th>Expiry</th><th>Qty</th><th>Rate (₹)</th><th>GST</th><th>Amount (₹)</th><th aria-label="Actions"></th></tr></thead>
+          <tbody id="lines"></tbody>
+        </table>
+      </div>
+      <div class="total">Grand total <strong id="sum"></strong></div>
+    </section>
+    <p id="meta" hidden>Confidence and warnings refer to the original extraction. Edits stay in this tab until you export or replace the invoice.</p>
+  </main>
+
+  <dialog id="uploadDialog">
+    <div class="bar"><h2>Upload invoice</h2><button data-close aria-label="Close"><span data-icon="close"></span></button></div>
+    <div class="content">
+      <button id="browse"><span data-icon="upload"></span>Choose a file or drop it here<small>PNG, JPG or PDF · 10 MiB max · Up to 12 pages</small></button>
+      <input type="file" id="file" accept="image/png,image/jpeg,application/pdf" hidden>
+      <button id="sample">Load sample invoice</button>
+      <p>Only use trusted invoices. Files are processed by the local server.</p>
+    </div>
+  </dialog>
+  <dialog id="itemDialog">
+    <form id="editor">
+      <div class="bar"><h2 id="itemTitle"></h2><button type="button" data-close aria-label="Close"><span data-icon="close"></span></button></div>
+      <div class="grid content" id="lineFields"></div>
+      <div class="bar"><button type="button" id="remove">Remove item</button><button type="submit" class="btn primary">Save item</button></div>
+    </form>
+  </dialog>
+  <dialog id="guide">
+    <div class="bar"><h2>API guide</h2><button data-close aria-label="Close"><span data-icon="close"></span></button></div>
+    <div class="content">
+      <code>POST /api/invoices/extract</code>
+      <p>Send one PNG, JPEG or PDF in the multipart field <b>file</b>. The local server accepts up to 10 MiB, 24 megapixels or 12 PDF pages. PDFs require Poppler.</p>
+      <pre id="curl"></pre>
+      <p>Returns a JSON invoice with line items, OCR scores and review warnings. A line number starts at 1. A missing score means confidence is unknown.</p>
+      <p>Check <code>requiresReview</code> before using extracted values. Errors return an HTTP status and a problem description.</p>
+    </div>
+  </dialog>
+</body>
+</html>

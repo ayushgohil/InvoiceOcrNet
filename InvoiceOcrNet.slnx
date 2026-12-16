@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/samples/">
     <Project Path="samples/InvoiceOcrNet.Cli/InvoiceOcrNet.Cli.csproj" />
+    <Project Path="samples/InvoiceOcrNet.Web/InvoiceOcrNet.Web.csproj" />
   </Folder>
   <Folder Name="/src/">
     <Project Path="src/InvoiceOcrNet/InvoiceOcrNet.csproj" />

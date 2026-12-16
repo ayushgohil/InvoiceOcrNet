@@ -4,7 +4,36 @@ InvoiceOcrNet is an open-source .NET 10 library for extracting structured data f
 
 The preview reads images and multi-page PDFs with labeled invoice fields and a horizontal line-item table. It extracts invoice number and date, supplier name and GSTIN, subtotal, tax, round-off and grand total, plus product description, batch, expiry, quantity, unit rate, GST percentage and amount for each recognized row.
 
-## Try the sample
+## Web playground and REST API (v0.5 preview)
+
+Install the .NET 10 SDK. For PDF support, put Poppler's `pdftoppm` on PATH. From the repository root run
+
+```sh
+dotnet run --project samples/InvoiceOcrNet.Web -- --urls http://127.0.0.1:5080
+```
+
+Open [the playground](http://127.0.0.1:5080/). It starts by sending the fictional PNG through the same extraction endpoint used for uploads. Compare the preview with the extracted fields, check warnings and edit line items using the pencil buttons. Edits live only in the tab. Download the line items as CSV or use JSON for the full review. The JSON contains the editable `invoice` plus `originalExtraction`, including the original confidence and warnings. Edits do not rerun validation or change printed totals automatically.
+
+This sample is an unauthenticated local tool for trusted invoices. Keep it on loopback. It uses local OCR and temporary files, with no upload history or external OCR service. The web host accepts one extraction at a time and requests cancellation after two minutes. An in-progress OCR call can finish before cancellation takes effect.
+
+### Extract an invoice
+
+```sh
+curl -F "file=@samples/fixtures/pharmacy-invoice.png" http://127.0.0.1:5080/api/invoices/extract
+```
+
+`POST /api/invoices/extract` accepts one multipart field named `file` (PNG, JPEG or PDF). Limits are 10 MiB, 24 megapixels per image and 12 PDF pages. The library's `MaxPdfPages` is optional and defaults to no page cap. The response is a camel-case `PurchaseInvoice` with `lineItems`, `confidence`, `warnings` and `requiresReview`. `GET /api/sample` returns the PNG. Handle errors by HTTP status and, when available, the problem response's `detail` field.
+
+| Status | Meaning |
+| --- | --- |
+| 400 / 415 | Missing or malformed upload / unsupported format |
+| 413 / 422 | File or image too large / unreadable document, conflicting invoice details or page limit exceeded |
+| 429 | Reader busy |
+| 503 / 504 | PDF renderer unavailable / processing timed out |
+
+The browser sample has no JavaScript build step. CI runs `tests/web-smoke.cjs` with Chrome and Playwright Core against the running server, including upload failures, editing and exports.
+
+## Try the CLI
 
 Install the .NET 10 SDK. The sample CLI accepts PNG and JPEG images. For PDFs, install Poppler and put its `pdftoppm` executable on your PATH. The CLI renders pages locally and prints the extracted fields and review flags as JSON.
 
