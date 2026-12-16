@@ -19,4 +19,20 @@ public sealed record PurchaseInvoiceLine(
     decimal? Quantity,
     decimal? UnitRate,
     decimal? TaxPercent,
-    decimal? Amount);
+    decimal? Amount)
+{
+    public string? HsnCode { get; init; }
+    public string? Manufacturer { get; init; }
+    public string? PackSize { get; init; }
+    public decimal? Mrp { get; init; }
+    public decimal? FreeQuantity { get; init; }
+    public decimal? DiscountPercent { get; init; }
+    public decimal? DiscountAmount { get; init; }
+    public decimal? TaxableAmount { get; init; }
+    public decimal? CgstAmount { get; init; }
+    public decimal? SgstAmount { get; init; }
+    public decimal? IgstAmount { get; init; }
+    public decimal? CgstPercent { get; init; }
+    public decimal? SgstPercent { get; init; }
+    public decimal? IgstPercent { get; init; }
+}

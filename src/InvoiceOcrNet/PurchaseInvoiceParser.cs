@@ -24,19 +24,29 @@ internal static partial class PurchaseInvoiceParser
         ["gst"] = "tax", ["gst%"] = "tax", ["tax%"] = "tax",
         ["amount"] = "amount", ["lineamount"] = "amount", ["netamount"] = "amount",
         ["sr"] = "ignored", ["srno"] = "ignored", ["sno"] = "ignored",
-        ["hsn"] = "ignored", ["hsncode"] = "ignored", ["mrp"] = "ignored", ["disc%"] = "ignored",
-        ["dis%"] = "ignored", ["disc"] = "ignored", ["dis"] = "ignored",
-        ["discount"] = "ignored", ["free"] = "ignored", ["freeqty"] = "ignored", ["fqty"] = "ignored",
-        ["uom"] = "ignored", ["pack"] = "ignored", ["packing"] = "ignored", ["packsize"] = "ignored",
-        ["mfg"] = "ignored", ["mfr"] = "ignored", ["mfgr"] = "ignored", ["manufacturer"] = "ignored",
-        ["company"] = "ignored", ["scheme"] = "ignored", ["schm"] = "ignored",
+        ["hsn"] = "hsncode", ["hsncode"] = "hsncode", ["mrp"] = "mrp", ["disc%"] = "discountpercent",
+        ["dis%"] = "discountpercent", ["disc"] = "ignored", ["dis"] = "ignored",
+        ["discount"] = "ignored", ["free"] = "freequantity", ["freeqty"] = "freequantity", ["fqty"] = "freequantity",
+        ["uom"] = "ignored", ["pack"] = "packsize", ["packing"] = "packsize", ["packsize"] = "packsize",
+        ["mfg"] = "manufacturer", ["mfr"] = "manufacturer", ["mfgr"] = "manufacturer", ["manufacturer"] = "manufacturer",
+        ["company"] = "manufacturer", ["scheme"] = "ignored", ["schm"] = "ignored",
         ["ptr"] = "ignored", ["pts"] = "ignored", ["srp"] = "ignored",
-        ["cgst"] = "ignored", ["cgst%"] = "ignored", ["sgst"] = "ignored", ["sgst%"] = "ignored",
-        ["igst"] = "ignored", ["igst%"] = "ignored",
-        ["taxable"] = "ignored", ["taxablevalue"] = "ignored", ["taxableamount"] = "ignored"
+        ["cgst"] = "cgstamount", ["cgst%"] = "cgstpercent", ["sgst"] = "sgstamount", ["sgst%"] = "sgstpercent",
+        ["igst"] = "igstamount", ["igst%"] = "igstpercent",
+        ["discount%"] = "discountpercent",
+        ["discountamount"] = "discountamount",
+        ["discamt"] = "discountamount",
+        ["discountamt"] = "discountamount",
+        ["cgstamt"] = "cgstamount",
+        ["cgstamount"] = "cgstamount",
+        ["sgstamt"] = "sgstamount",
+        ["sgstamount"] = "sgstamount",
+        ["igstamt"] = "igstamount",
+        ["igstamount"] = "igstamount",
+        ["taxable"] = "taxableamount", ["taxablevalue"] = "taxableamount", ["taxableamount"] = "taxableamount"
     };
 
-    private static bool IsTextColumn(string name) => name is "description" or "batch" or "expiry";
+    private static bool IsTextColumn(string name) => name is "description" or "batch" or "expiry" or "hsncode" or "manufacturer" or "packsize";
 
     private static readonly string[] DateFormats =
         ["d/M/yyyy", "d-M-yyyy", "d.M.yyyy", "yyyy-MM-dd", "d MMM yyyy", "d-MMM-yyyy"];
@@ -45,11 +55,14 @@ internal static partial class PurchaseInvoiceParser
     {
         var tokens = input.Where(token => !string.IsNullOrWhiteSpace(token.Text)).ToArray();
         var rows = GroupRows(tokens);
+        MergeSplitHeader(rows);
         var headerIndex = rows.FindIndex(row => FindColumns(row) is not null);
         var heading = rows.Take(headerIndex < 0 ? rows.Count : headerIndex).Select(ReadText).ToArray();
 
         var invoiceNumber = ReadUnique(heading, @"\b(?:(?:tax\s+)?invoice|bill|inv\.?)\s*(?:no\.?|number|#)\s*[:#-]?\s*([A-Z0-9][A-Z0-9/_-]*)\b");
-        var dateText = ReadUnique(heading, @"(?:\binvoice\s+date|\bbill\s+date|^date)\s*[:#-]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-]\d{4}|\d{1,2}[ -][A-Z]{3}[ -]\d{4})\b");
+        var dateText = ReadUnique(heading, @"(?:\binvoice\s+date|\bbill\s+date|^date)\s*[:#-]?\s*(\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|\d{1,2}[ -][A-Z]{3}[ -]\d{4})\b");
+        if (dateText is not null)
+            dateText = Regex.Replace(dateText, @"^(\d{1,2}[./-]\d{1,2}[./-])(\d{2})$", "${1}20$2");
         DateOnly? invoiceDate = DateOnly.TryParseExact(dateText, DateFormats, CultureInfo.InvariantCulture,
             DateTimeStyles.None, out var parsedDate) ? parsedDate : null;
         var supplier = ReadUnique(heading, @"(?:supplier|vendor)(?:\s+name)?\s*:\s*(.+?)(?=\s+(?:gstin|invoice|date)\b|$)");
@@ -70,7 +83,8 @@ internal static partial class PurchaseInvoiceParser
                 _ => null
             };
         }
-        var roundOff = ReadMoney(footer, RoundOffLabel);
+        var roundText = ReadUnique(footer, @"^" + RoundOffLabel + @"\b\s*[:=]?\s*(?:₹|INR|Rs\.?)?\s*([+-]?\d[\d,.]*)\s*$");
+        var roundOff = ParseNumber(roundText);
         var total = ReadMoney(footer, @"grand\s+total|invoice\s+total|net\s+payable|amount\s+payable");
 
         var review = new List<string>();
@@ -94,7 +108,23 @@ internal static partial class PurchaseInvoiceParser
                     continue;
 
                 if (ReadLine(rows[index], columns) is { } line)
+                {
                     lines.Add(line);
+                    if (string.IsNullOrWhiteSpace(line.Batch))
+                        review.Add($"Line {lines.Count} is missing a batch number.");
+                    if (string.IsNullOrWhiteSpace(line.Expiry))
+                        review.Add($"Line {lines.Count} is missing an expiry date.");
+                }
+                else if (lines.Count > 0 && rows[index].All(word =>
+                    columns.ElementAtOrDefault(AssignColumn(word, columns)).Name == "description")
+                    && rows[index][0].Middle - rows[index - 1][0].Middle <= 2 * rows[index][0].Height)
+                {
+                    lines[^1] = lines[^1] with
+                    {
+                        Description = lines[^1].Description + " " + ReadText(rows[index])
+                    };
+                    review.Add($"Verify wrapped description on line {lines.Count}.");
+                }
                 else
                     review.Add($"Check the unparsed row before line item {lines.Count + 1}.");
             }
@@ -108,15 +138,39 @@ internal static partial class PurchaseInvoiceParser
             review.Add("Line amounts do not match the subtotal.");
         if (subtotal is { } beforeTax && tax is { } taxAmount && total is { } gross)
         {
-            // A printed round-off may be signed or unsigned, so accept either direction.
+            // Only an unsigned adjustment can be applied in either direction.
             var gap = gross - (beforeTax + taxAmount);
             var adjustment = roundOff ?? 0m;
-            if (Math.Abs(gap - adjustment) > 0.05m && Math.Abs(gap + adjustment) > 0.05m)
+            if (Math.Abs(gap - adjustment) > 0.05m &&
+                (roundText is ['+' or '-', ..] || Math.Abs(gap + adjustment) > 0.05m))
                 review.Add("Subtotal plus tax does not match the grand total. Check rounding or adjustments.");
         }
 
         return new PurchaseInvoice(invoiceNumber, invoiceDate, supplier, gstin, subtotal, tax, total, roundOff,
             lines.AsReadOnly(), review.Distinct().ToArray());
+    }
+
+    // Only combine adjacent bands made entirely of header labels.
+    private static void MergeSplitHeader(List<List<OcrToken>> rows)
+    {
+        static bool Label(OcrToken word) =>
+            ColumnNames.ContainsKey(Regex.Replace(word.Text, @"[^A-Za-z%]", "")) &&
+            !word.Text.Any(char.IsDigit);
+
+        for (var i = 0; i + 1 < rows.Count; i++)
+        {
+            if (FindColumns(rows[i]) is not null)
+                return;
+            if (!rows[i].All(Label) || !rows[i + 1].All(Label))
+                continue;
+
+            var combined = rows[i].Concat(rows[i + 1]).OrderBy(word => word.X).ToList();
+            if (FindColumns(combined) is null)
+                continue;
+            rows[i] = combined;
+            rows.RemoveAt(i + 1);
+            return;
+        }
     }
 
     private static List<List<OcrToken>> GroupRows(OcrToken[] tokens)
@@ -152,7 +206,10 @@ internal static partial class PurchaseInvoiceParser
             var current = Regex.Replace(row[i].Text, @"[^A-Za-z%]", "");
             var next = i + 1 < row.Count ? Regex.Replace(row[i + 1].Text, @"[^A-Za-z%]", "") : "";
             var key = current;
-            if (next.Length > 0 && ColumnNames.ContainsKey(current + next))
+            // Preserve the final Amount column after a tax or discount column.
+            var finalAmount = i + 2 == row.Count && next.Equals("Amount", StringComparison.OrdinalIgnoreCase)
+                && ColumnNames.ContainsKey(current) && !current.Equals("Taxable", StringComparison.OrdinalIgnoreCase);
+            if (!finalAmount && next.Length > 0 && ColumnNames.ContainsKey(current + next))
             {
                 key += next;
             }
@@ -207,7 +264,23 @@ internal static partial class PurchaseInvoiceParser
 
         return new PurchaseInvoiceLine(description, cells.GetValueOrDefault("batch"),
             cells.GetValueOrDefault("expiry"), quantity, rate,
-            ParseNumber(cells.GetValueOrDefault("tax")?.TrimEnd('%').Trim()), amount);
+            ParseNumber(cells.GetValueOrDefault("tax")?.TrimEnd('%').Trim()), amount)
+        {
+            HsnCode = cells.GetValueOrDefault("hsncode"),
+            Manufacturer = cells.GetValueOrDefault("manufacturer"),
+            PackSize = cells.GetValueOrDefault("packsize"),
+            Mrp = ParseNumber(cells.GetValueOrDefault("mrp")),
+            FreeQuantity = ParseNumber(cells.GetValueOrDefault("freequantity")),
+            DiscountPercent = ParseNumber(cells.GetValueOrDefault("discountpercent")?.TrimEnd('%').Trim()),
+            DiscountAmount = ParseNumber(cells.GetValueOrDefault("discountamount")),
+            TaxableAmount = ParseNumber(cells.GetValueOrDefault("taxableamount")),
+            CgstAmount = ParseNumber(cells.GetValueOrDefault("cgstamount")),
+            SgstAmount = ParseNumber(cells.GetValueOrDefault("sgstamount")),
+            IgstAmount = ParseNumber(cells.GetValueOrDefault("igstamount")),
+            CgstPercent = ParseNumber(cells.GetValueOrDefault("cgstpercent")?.TrimEnd('%').Trim()),
+            SgstPercent = ParseNumber(cells.GetValueOrDefault("sgstpercent")?.TrimEnd('%').Trim()),
+            IgstPercent = ParseNumber(cells.GetValueOrDefault("igstpercent")?.TrimEnd('%').Trim())
+        };
     }
 
     private static string ReadText(IEnumerable<OcrToken> words) => string.Join(' ', words.Select(word => word.Text));
