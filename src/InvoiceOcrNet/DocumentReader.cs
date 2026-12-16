@@ -4,6 +4,9 @@ namespace InvoiceOcrNet;
 
 public sealed partial class PurchaseInvoiceReader
 {
+    /// <summary>Optional PDF page cap. Oversized documents are rejected, never truncated.</summary>
+    public int? MaxPdfPages { get; init; }
+
     /// <summary>Enable local ImageMagick cleanup and orientation retries for scans.</summary>
     public bool EnhanceScans { get; init; }
 
@@ -41,9 +44,19 @@ public sealed partial class PurchaseInvoiceReader
             if (extension == ".pdf")
             {
                 var prefix = Path.Combine(dir.FullName, "page");
-                await RunAsync("pdftoppm", cancellationToken, "-png", "-scale-to", "2000", source, prefix);
+                var arguments = new List<string> { "-png", "-scale-to", "2000" };
+                if (MaxPdfPages is int limit)
+                {
+                    if (limit < 1 || limit == int.MaxValue)
+                        throw new ArgumentOutOfRangeException(nameof(MaxPdfPages));
+                    // Render one extra page so a partial invoice cannot look complete.
+                    arguments.AddRange(["-l", (limit + 1).ToString(System.Globalization.CultureInfo.InvariantCulture)]);
+                }
+                await RunAsync("pdftoppm", cancellationToken, [.. arguments, source, prefix]);
                 pages = Directory.GetFiles(dir.FullName, "page-*.png")
                     .OrderBy(path => int.Parse(Path.GetFileNameWithoutExtension(path)[5..])).ToArray();
+                if (pages.Length > MaxPdfPages)
+                    throw new InvalidDataException("PDF page limit exceeded.");
                 if (pages.Length == 0)
                     throw new InvalidDataException("PDF produced no pages.");
             }
