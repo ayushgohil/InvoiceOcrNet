@@ -51,7 +51,7 @@ internal static partial class PurchaseInvoiceParser
     private static readonly string[] DateFormats =
         ["d/M/yyyy", "d-M-yyyy", "d.M.yyyy", "yyyy-MM-dd", "d MMM yyyy", "d-MMM-yyyy"];
 
-    internal static PurchaseInvoice Parse(IEnumerable<OcrToken> input)
+    internal static PurchaseInvoice Parse(IEnumerable<OcrToken> input, bool continuation = false, bool finalPage = true)
     {
         var tokens = input.Where(token => !string.IsNullOrWhiteSpace(token.Text)).ToArray();
         var rows = GroupRows(tokens);
@@ -88,11 +88,11 @@ internal static partial class PurchaseInvoiceParser
         var total = ReadMoney(footer, @"grand\s+total|invoice\s+total|net\s+payable|amount\s+payable");
 
         var review = new List<string>();
-        if (invoiceNumber is null) review.Add("Invoice number is missing or ambiguous.");
-        if (invoiceDate is null) review.Add("Invoice date is missing or ambiguous.");
-        if (supplier is null) review.Add("Supplier name is missing or ambiguous.");
-        if (gstin is null) review.Add("Supplier GSTIN is missing or ambiguous.");
-        if (subtotal is null || tax is null || total is null)
+        if (!continuation && invoiceNumber is null) review.Add("Invoice number is missing or ambiguous.");
+        if (!continuation && invoiceDate is null) review.Add("Invoice date is missing or ambiguous.");
+        if (!continuation && supplier is null) review.Add("Supplier name is missing or ambiguous.");
+        if (!continuation && gstin is null) review.Add("Supplier GSTIN is missing or ambiguous.");
+        if (finalPage && (subtotal is null || tax is null || total is null))
             review.Add("Invoice totals are incomplete or ambiguous.");
         if (tokens.Any(token => token.Score is < LowConfidence))
             review.Add("Some text has low OCR confidence.");
@@ -133,10 +133,10 @@ internal static partial class PurchaseInvoiceParser
             review.Add("No supported line items were found.");
         if (lines.Any(line => line.Quantity is null || line.UnitRate is null || line.Amount is null))
             review.Add("Some line items have missing numeric fields.");
-        if (lines.Count > 0 && lines.All(line => line.Amount.HasValue) && subtotal is { } net
+        if (!continuation && finalPage && lines.Count > 0 && lines.All(line => line.Amount.HasValue) && subtotal is { } net
             && Math.Abs(lines.Sum(line => line.Amount!.Value) - net) > 0.05m)
             review.Add("Line amounts do not match the subtotal.");
-        if (subtotal is { } beforeTax && tax is { } taxAmount && total is { } gross)
+        if (finalPage && subtotal is { } beforeTax && tax is { } taxAmount && total is { } gross)
         {
             // Only an unsigned adjustment can be applied in either direction.
             var gap = gross - (beforeTax + taxAmount);
