@@ -46,7 +46,13 @@ Reuse the reader across documents to avoid reloading the OCR models. Calls using
 
 The parser expects an English-label layout with a recognizable item, quantity and amount header, and separate footer rows. It keeps expiry as printed and uses day-first dates for Indian-style dates. Unknown or ambiguous fields are returned as null. Review flags surface low OCR confidence, skipped rows, missing values and total mismatches. Verify results against your supplier layouts before relying on them in production.
 
-Multi-page invoices, wrapped line items, standalone GRN documents and ledger extraction are outside this preview. The package can be built locally with `dotnet pack src/InvoiceOcrNet -c Release`.
+### v0.2 preview
+
+Line items also expose HSN code, manufacturer, pack size, MRP, free quantity, discount percentage and amount, taxable amount and separate CGST, SGST and IGST amounts and percentages. Use explicit discount headers such as `Disc %` and `Disc Amt`. Plain `Disc` is ambiguous and ignored. Bare CGST, SGST and IGST headers denote amounts. A percent sign denotes a rate.
+
+Numeric day-first dates with two-digit years use 2000–2099. Explicit round-off signs are respected. Missing batches and expiry dates trigger review. Two adjacent header rows containing recognized labels can be combined. A nearby description-only row after an item is appended and flagged for verification.
+
+Multi-page invoices, other wrapped line items, standalone GRN documents and ledger extraction are outside this preview. The package can be built locally with `dotnet pack src/InvoiceOcrNet -c Release`.
 
 ## License
 
